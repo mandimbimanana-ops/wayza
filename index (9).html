@@ -1,0 +1,225 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>#WAYZA Accès</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#FAF8F3;color:#2C1A11;font:16px/1.5 system-ui,sans-serif}
+header{background:#176568;color:#fff;padding:18px 20px;font:800 26px Georgia,serif;border-bottom:5px solid #C89B3C}
+main{max-width:520px;margin:auto;padding:16px}h2{font:700 20px Georgia,serif;margin:28px 0 8px}
+textarea,input,select,button{width:100%;font:inherit;padding:13px;margin:5px 0;border-radius:10px;border:1px solid #d8cdbb;background:#fff;color:inherit}
+button{background:#176568;border-color:#176568;color:#fff;font-weight:700}button.alt{background:#fff;color:#176568}
+button:disabled{opacity:.5}#msg{padding:10px 0;font-weight:600;color:#9b2c1f}
+#carte{background:#fff;border:3px solid #C89B3C;border-radius:14px;padding:16px;margin:12px 0;user-select:all;white-space:pre-wrap;font-size:18px}
+a.wa{display:block;text-align:center;padding:13px;border-radius:10px;background:#1f7a45;color:#fff;font-weight:700;text-decoration:none}
+li{margin:4px 0}textarea{width:100%;font:inherit;padding:13px;margin:5px 0;border-radius:10px;border:1px solid #d8cdbb;min-height:90px}label{display:block;font-weight:600;margin-top:10px}.ck{display:flex;gap:8px;font-weight:400}.ck input{width:auto}figure{display:inline-block;width:46%;margin:2%}figure img{width:100%;border-radius:10px}[hidden]{display:none}
+</style></head><body><header>#WAYZA <a href="wayza.html" style="float:right;font:700 14px system-ui;color:#fff">Voir le guide →</a></header><main>
+<div id="msg" role="status"></div>
+<section id="secret" hidden><h2>Identifiants à transmettre</h2><p>Ils ne s’afficheront plus après fermeture.</p>
+<div id="carte"></div><a class="wa" id="wa" target="_blank" rel="noopener">Envoyer par WhatsApp</a></section>
+<div id="vue"></div>
+</main><script>
+const URL_="https://qppgueobvhgaebseoxep.supabase.co", CLE="sb_publishable_tgX_Y8AwLTCagPLDp5XzGg_ASYaa60z";
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let jeton=null, moi=null, renouv=null, expire=0;
+function session(d){jeton=d.access_token;renouv=d.refresh_token;expire=Date.now()+(d.expires_in-120)*1000}
+async function api(chemin,corps,methode){
+  if(jeton&&Date.now()>expire&&!chemin.includes("grant_type")){expire=Date.now()+60000;session(await api("/auth/v1/token?grant_type=refresh_token",{refresh_token:renouv}))}
+  const h={apikey:CLE,"Content-Type":"application/json"}; if(jeton)h.Authorization="Bearer "+jeton;
+  if(methode==="PATCH")h.Prefer="return=representation";
+  const r=await fetch(URL_+chemin,{method:methode||(corps?"POST":"GET"),headers:h,body:corps?JSON.stringify(corps):undefined});
+  const t=await r.text(); let d=null; try{d=t?JSON.parse(t):null}catch(e){}
+  if(!r.ok) throw new Error(d?.erreur||d?.msg||d?.message||"Erreur "+r.status);
+  return d;
+}
+const comptes=b=>api("/functions/v1/comptes",b);
+function dire(t){$("#msg").textContent=t||"";if(t)scrollTo(0,0)}
+async function faire(btn,f){btn.disabled=true;dire("");try{await f()}catch(e){dire(e.message==="Failed to fetch"?"Pas de connexion Internet, ou fichier ouvert hors de Chrome.":e.message)}btn.disabled=false}
+function montrer(nom,d){
+  const t=`#WAYZA – ${nom}\nIdentifiant : ${d.identifiant}\nMot de passe : ${d.mot_de_passe}`;
+  $("#carte").textContent=t; $("#wa").href="https://wa.me/?text="+encodeURIComponent(t); $("#secret").hidden=false; scrollTo(0,0);
+}
+const champ=(id,ph,type="text")=>`<input id="${id}" type="${type}" placeholder="${ph}" aria-label="${ph}" autocapitalize="off">`;
+const bouton=(id,t,c="")=>`<button id="${id}" class="${c}">${t}</button>`;
+const clic=(id,f)=>{const b=$("#"+id); if(b)b.onclick=()=>faire(b,f)};
+const val=id=>$("#"+id).value.trim();
+let listes={f:[],m:[]};
+function choixMetier(){return `<select id="metier" aria-label="Activité"><option value="">Choisir l’activité</option>${listes.m.map(m=>`<option value="${m.id}">${esc(m.nom)}</option>`).join("")}</select>`}
+const TEXTES=[["quartier","Quartier"],["adresse","Adresse"],["repere","Repère (ex. en face de…)"],["whatsapp","WhatsApp","tel"],["email","E-mail","email"],["site_web","Site web","url"]];
+function champsFiche(s={}){
+  const c=(id,nom,v,type="text")=>`<label for="${id}">${nom}</label><input id="${id}" type="${type}" value="${esc(v)}">`;
+  const z=(id,nom,v,ph="")=>`<label for="${id}">${nom}</label><textarea id="${id}" placeholder="${ph}">${esc(v)}</textarea>`;
+  return c("accroche","Accroche (une phrase)",s.accroche)+z("description","Description",s.description)
+    +TEXTES.map(([k,n,t])=>c(k,n,s[k],t)).join("")
+    +c("facebook","Facebook (lien)",s.reseaux?.facebook)+c("instagram","Instagram (lien)",s.reseaux?.instagram)+c("video","Vidéo (lien YouTube ou Facebook)",s.details?.video)
+    +c("etiquettes","Ambiance (mots séparés par des virgules)",(s.etiquettes||[]).join(", "))+z("conseils","Conseils aux visiteurs",s.details?.conseils)
+    +c("latitude","Latitude",s.latitude)+c("longitude","Longitude",s.longitude)+bouton("gps","Prendre ma position (sur place)","alt")
+    +z("horaires","Horaires",s.horaires?.texte,"Lun–Sam 11h–22h, Dim fermé")
+    +`<label for="gamme_prix">Gamme de prix</label><select id="gamme_prix"><option value="">Non précisée</option>${["Économique","Moyen","Haut de gamme"].map(g=>`<option ${s.gamme_prix===g?"selected":""}>${g}</option>`).join("")}</select>`
+    +c("paiements","Paiements acceptés (séparés par des virgules)",(s.paiements||[]).join(", "))
+    +c("services","Services (séparés par des virgules)",(s.services||[]).join(", "));
+}
+function lireFiche(s={}){
+  const o={}, liste=k=>val(k).split(",").map(x=>x.trim()).filter(Boolean);
+  ["accroche","description","gamme_prix",...TEXTES.map(t=>t[0])].forEach(k=>o[k]=val(k)||null);
+  o.reseaux={...s.reseaux,facebook:val("facebook"),instagram:val("instagram")}; o.details={...s.details,video:val("video"),conseils:val("conseils")}; o.etiquettes=liste("etiquettes");
+  for(const k of ["latitude","longitude"]){const t=val(k).replace(",",".");o[k]=t?Number(t):null;if(t&&!isFinite(o[k]))throw new Error("Position invalide.")} o.horaires={...s.horaires,texte:val("horaires")};
+  o.paiements=liste("paiements"); o.services=liste("services");
+  return o;
+}
+async function enregistrer(id,o){
+  const d=await api("/rest/v1/spots?select=id&id=eq."+id,o,"PATCH");
+  if(!d?.length) throw new Error("Fiche non enregistrée : accès refusé.");
+}
+function formSpot(titre,btn,plus=""){return `<h2>${titre}</h2>${champ("snom","Nom de l’établissement")}${champ("stel","Téléphone","tel")}${champ("sville","Ville")}${choixMetier()}${plus}${bouton(btn,"Créer le compte")}`}
+async function creerSpot(action){
+  const nom=val("snom"), m=listes.m.find(x=>x.id==val("metier"));
+  if(!nom||!m) throw new Error("Indiquez le nom et l’activité.");
+  const d=await comptes({action,nom,telephone:val("stel"),ville:val("sville"),metier_id:m.id,famille_id:m.famille_id});
+  montrer(nom,d);
+  if(action==="creer_spot") await ouvrirFiche(d.spot_id); else await afficher();
+  scrollTo(0,0);
+}
+async function reduire(fichier){
+  const img=await createImageBitmap(fichier), k=Math.min(1,1280/Math.max(img.width,img.height)), c=document.createElement("canvas");
+  c.width=img.width*k; c.height=img.height*k; c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return new Promise(ok=>c.toBlob(ok,"image/jpeg",.8));
+}
+async function envoyerPhoto(spot,fichier,type){
+  await api("/rest/v1/rpc/mon_role",{});
+  const chemin=spot+"/"+crypto.randomUUID()+".jpg";
+  const r=await fetch(URL_+"/storage/v1/object/medias/"+chemin,{method:"POST",headers:{apikey:CLE,Authorization:"Bearer "+jeton,"Content-Type":"image/jpeg"},body:await reduire(fichier)});
+  if(!r.ok) throw new Error("Photo refusée ("+r.status+").");
+  await api("/rest/v1/spot_medias",{spot_id:spot,type,url:URL_+"/storage/v1/object/public/medias/"+chemin});
+}
+async function complements(id){
+  const q="?spot_id=eq."+id;
+  const [eq,coches,carte,medias]=await Promise.all([api("/rest/v1/equipements?select=id,nom&order=id"),api("/rest/v1/spot_equipements"+q),api("/rest/v1/spot_carte"+q+"&order=ordre"),api("/rest/v1/spot_medias"+q+"&order=ordre")]);
+  const agenda=await api("/rest/v1/agenda"+q+"&order=debut");
+  $("#plus").innerHTML=`<h2>Événements et bons plans</h2><ul>${agenda.map(a=>`<li>${esc(a.titre)} (${new Date(a.debut).toLocaleDateString("fr-FR",{timeZone:"Indian/Antananarivo"})}) ${bouton("a"+a.id,"Retirer","alt")}</li>`).join("")||"<li>Aucun pour le moment.</li>"}</ul>
+  <select id="atype" aria-label="Type"><option value="evenement">Événement</option><option value="bon_plan">Bon plan</option></select>${champ("atitre","Titre")}${champ("adesc","Description")}<label for="adebut">Début</label><input id="adebut" type="datetime-local"><label for="afin">Fin (facultatif)</label><input id="afin" type="datetime-local">${champ("aprix","Prix en Ar (facultatif)","number")}${bouton("agok","Ajouter à l’agenda")}
+  <h2>Équipements</h2>${eq.map(e=>`<label class="ck"><input type="checkbox" value="${e.id}" ${coches.some(c=>c.equipement_id===e.id)?"checked":""}>${esc(e.nom)}</label>`).join("")}${bouton("eqok","Enregistrer les équipements")}
+  <h2>Menu / tarifs</h2><p>Une ligne par article : Rubrique ; Nom ; Prix en Ar</p><textarea id="carte_txt" aria-label="Menu">${esc(carte.map(c=>[c.rubrique||"",c.nom,c.prix_ar??""].join(" ; ")).join("\n"))}</textarea>${bouton("caok","Enregistrer le menu")}
+  <h2>Photos et logo</h2>${medias.map(m=>`<figure><img src="${esc(m.url)}" alt="${m.type}">${bouton("x"+m.id,"Retirer","alt")}</figure>`).join("")}
+  <label for="logo">Logo</label><input id="logo" type="file" accept="image/*"><label for="photos">Photos</label><input id="photos" type="file" accept="image/*" multiple>${bouton("phok","Envoyer les images")}`;
+  clic("agok",async()=>{
+    const titre=val("atitre"), d=val("adebut"), fin=val("afin");
+    if(!titre||!d) throw new Error("Indiquez le titre et la date de début.");
+    if(fin&&fin<d) throw new Error("La fin est avant le début.");
+    await api("/rest/v1/agenda",{spot_id:id,type:val("atype"),titre,description:val("adesc")||null,debut:d+":00+03:00",fin:fin?fin+":00+03:00":null,prix_ar:+val("aprix")||null});
+    await complements(id); dire("Ajouté à l’agenda.");
+  });
+  agenda.forEach(a=>clic("a"+a.id,async()=>{await api("/rest/v1/agenda?id=eq."+a.id,null,"DELETE");await complements(id)}));
+  clic("eqok",async()=>{
+    const l=[...$("#plus").querySelectorAll("input:checked")].map(i=>({spot_id:id,equipement_id:+i.value}));
+    await api("/rest/v1/spot_equipements"+q,null,"DELETE"); if(l.length) await api("/rest/v1/spot_equipements",l); dire("Équipements enregistrés.");
+  });
+  clic("caok",async()=>{
+    const l=val("carte_txt").split("\n").filter(x=>x.trim()).map((x,i)=>{
+      const [r="",n="",px=""]=x.split(";").map(y=>y.trim());
+      if(!n) throw new Error("Ligne "+(i+1)+" : écrivez Rubrique ; Nom ; Prix");
+      return {spot_id:id,rubrique:r||null,nom:n,prix_ar:+px.replace(/\D/g,"")||null,ordre:i};
+    });
+    if(l.length) await api("/rest/v1/spot_carte",l);
+    if(carte.length) await api("/rest/v1/spot_carte?id=in.("+carte.map(c=>c.id)+")",null,"DELETE");
+    await complements(id); dire("Menu enregistré.");
+  });
+  clic("phok",async()=>{
+    const l=[...[...$("#logo").files].map(f=>[f,"logo"]),...[...$("#photos").files].map(f=>[f,"photo"])];
+    if(!l.length) throw new Error("Choisissez une image.");
+    for(const [f,t] of l) await envoyerPhoto(id,f,t);
+    await complements(id); dire("Images envoyées.");
+  });
+  medias.forEach(m=>clic("x"+m.id,async()=>{await api("/rest/v1/spot_medias?id=eq."+m.id,null,"DELETE");await complements(id)}));
+}
+const ar=n=>Number(n).toLocaleString("fr-FR")+" Ar";
+const jour=d=>d?d.split("-").reverse().join("/"):"";
+const ETAT={en_attente:"En attente",active:"Active",refusee:"Refusée",annulee:"Annulée"};
+async function offreSpot(id,famille){
+  const [offres,abos]=await Promise.all([api("/rest/v1/offres?select=*&active=eq.true&order=prix_ar"),api("/rest/v1/abonnements?select=*,paiements(*)&order=cree_le.desc&spot_id=eq."+id)]);
+  const portee=[1,2,3].includes(famille)?"transversal":"destination";
+  const choix=offres.filter(o=>o.code==="fondateur_spot"?portee==="destination":o.code==="fondateur_passerelle"?portee==="transversal":o.portee==="tous"||o.portee===portee);
+  const nom=c=>offres.find(o=>o.code===c)?.nom||c;
+  const recu=a=>(a.paiements||[]).filter(p=>p.statut!=="refuse").reduce((t,p)=>t+p.montant_ar,0);
+  $("#offre").innerHTML=`<h2>Mon offre</h2><ul style="list-style:none;padding:0">${abos.map(a=>{
+    const att=a.statut==="en_attente",reste=a.montant_ar-recu(a);
+    return `<li style="margin-bottom:18px"><b>${esc(nom(a.offre_code))}</b> : ${ETAT[a.statut]||esc(a.statut)}${a.fin?" jusqu’au "+jour(a.fin):""}<br>Montant : ${ar(a.montant_ar)} · reçu : ${ar(recu(a))}${(a.paiements||[]).map(p=>`<br>${esc(p.moyen)} ${ar(p.montant_ar)} ${esc(p.reference||"")}`).join("")}
+    ${att&&reste>0?`<label for="pm${a.id}">Moyen de paiement</label><select id="pm${a.id}">${[["mvola","MVola"],["orange_money","Orange Money"],["airtel_money","Airtel Money"],["especes","Espèces"],["virement","Virement"],["echange","Échange de services"]].map(([v,t])=>`<option value="${v}">${t}</option>`).join("")}</select><label for="pv${a.id}">Montant en Ar</label><input id="pv${a.id}" type="number" value="${reste}"><label for="pr${a.id}">Référence de la transaction</label><input id="pr${a.id}">${bouton("opay"+a.id,"Enregistrer le paiement")}`:""}
+    ${att&&moi.role==="ceo"?bouton("oval"+a.id,"Valider l’offre")+bouton("oref"+a.id,"Refuser","alt"):""}</li>`}).join("")||"<li>Aucune demande.</li>"}</ul>
+    <label for="ocode">Demander une offre</label><select id="ocode">${choix.map(o=>`<option value="${esc(o.code)}">${esc(o.nom)} : ${ar(o.prix_ar)}${o.gratuit_jusqu_au&&new Date(o.gratuit_jusqu_au+"T23:59:59+03:00")>=new Date()?" (gratuit jusqu’au "+jour(o.gratuit_jusqu_au)+")":""}</option>`).join("")}</select>${bouton("odem","Envoyer la demande")}`;
+  const maj=async m=>{await offreSpot(id,famille);dire(m)};
+  clic("odem",async()=>{const code=val("ocode");
+    if(abos.some(a=>a.offre_code===code&&a.statut==="en_attente")) throw new Error("Une demande est déjà en attente pour cette offre.");
+    await api("/rest/v1/abonnements",{spot_id:id,offre_code:code});await maj("Demande envoyée.")});
+  abos.forEach(a=>{
+    clic("opay"+a.id,async()=>{const m=+val("pv"+a.id);if(!(m>0))throw new Error("Indiquez le montant reçu.");
+      await api("/rest/v1/paiements",{abonnement_id:a.id,montant_ar:Math.round(m),moyen:val("pm"+a.id),reference:val("pr"+a.id)||null});await maj("Paiement enregistré.")});
+    const decider=ok=>async()=>{await api("/rest/v1/rpc/valider_abonnement",{p_id:a.id,p_accepter:ok});await maj(ok?"Offre activée.":"Demande refusée.")};
+    clic("oval"+a.id,decider(true)); clic("oref"+a.id,decider(false));
+  });
+}
+async function ouvrirFiche(id){
+  const s=(await api("/rest/v1/spots?select=*&id=eq."+id))[0];
+  if(!s) throw new Error("Fiche introuvable.");
+  $("#vue").innerHTML=`<h2>Fiche : ${esc(s.nom)}</h2><label for="snom">Nom</label><input id="snom" value="${esc(s.nom)}"><label for="stel">Téléphone</label><input id="stel" type="tel" value="${esc(s.telephone)}"><label for="sville">Ville</label><input id="sville" value="${esc(s.ville)}"><label for="metier">Activité</label>${choixMetier()}${champsFiche(s)}<p><a href="wayza.html#spot=${esc(id)}" target="_blank">Voir ma fiche sur #wayza</a></p>${bouton("maj","Enregistrer la fiche")}${bouton("retour","Retour","alt")}<div id="offre"></div><div id="plus"></div>`;
+  $("#metier").value=s.metier_id??""; scrollTo(0,0);
+  clic("maj",async()=>{
+    const nom=val("snom"), m=listes.m.find(x=>x.id==val("metier"));
+    if(!nom||!m) throw new Error("Indiquez le nom et l’activité.");
+    await enregistrer(id,{...lireFiche(s),nom,telephone:val("stel")||null,ville:val("sville")||null,metier_id:m.id,famille_id:m.famille_id});
+    dire("Fiche enregistrée.");
+  });
+  clic("retour",afficher);
+  clic("gps",async()=>{const g=await new Promise((ok,non)=>navigator.geolocation.getCurrentPosition(ok,()=>non(new Error("Position refusée ou indisponible.")),{enableHighAccuracy:true,timeout:20000}));$("#latitude").value=g.coords.latitude;$("#longitude").value=g.coords.longitude});
+  await offreSpot(id,s.famille_id);
+  await complements(id);
+}
+async function afficher(){
+  const v=$("#vue");
+  if(!listes.m.length) listes.m=await api("/rest/v1/metiers?select=id,nom,famille_id&order=nom");
+  if(!moi){
+    v.innerHTML=`<h2>Se connecter</h2>${champ("id","Identifiant")}${champ("mdp","Mot de passe","password")}${bouton("entrer","Se connecter")}`+formSpot("Inscrire mon établissement","inscrire");
+    clic("entrer",async()=>{
+      const d=await api("/auth/v1/token?grant_type=password",{email:val("id").toLowerCase()+"@id.wayza.invalid",password:$("#mdp").value});
+      session(d);
+      moi=(await api("/rest/v1/profils?select=*&id=eq."+d.user.id))[0];
+      if(!moi||!moi.actif){jeton=moi=null;throw new Error("Compte inactif.")}
+      $("#secret").hidden=true; await afficher();
+    });
+    clic("inscrire",()=>creerSpot("inscrire")); return;
+  }
+  const staff=moi.role!=="spot";
+  let h=`<p><b>${esc(moi.nom)}</b><br>Identifiant : ${esc(moi.identifiant)}</p>`;
+  if(moi.doit_changer_mdp) h+=`<p>Choisissez votre propre mot de passe.</p>`;
+  if(moi.role==="ceo"){
+    const eq=await api("/rest/v1/profils?select=nom,identifiant&role=eq.equipe&order=identifiant");
+    h+=`<h2>Mon équipe</h2><ul>${eq.map(p=>`<li>${esc(p.nom)} : ${esc(p.identifiant)}</li>`).join("")||"<li>Aucun compte pour le moment.</li>"}</ul>`;
+    h+=["Percy","Loika","Shain","Fanilo"].filter(n=>!eq.some(p=>p.nom===n)).map(n=>bouton("eq"+n,"Créer le compte de "+n,"alt")).join("");
+  }
+  let attente=[];
+  if(moi.role==="ceo"){
+    attente=await api("/rest/v1/abonnements?select=id,spot_id,montant_ar,spots(nom),offres(nom)&statut=eq.en_attente&order=cree_le");
+    h+=`<h2>Demandes à valider</h2>${attente.map(a=>bouton("d"+a.id,esc(a.spots?.nom)+" : "+esc(a.offres?.nom),"alt")).join("")||"<p>Aucune demande en attente.</p>"}`;
+  }
+  if(staff){
+    const s=await api("/rest/v1/spots?select=id,nom,ville&order=cree_le.desc&limit=200");
+    h+=formSpot("Ajouter un spot","ajouter")+`<h2>Derniers spots</h2><p>Touchez un spot pour compléter sa fiche.</p><ul style="list-style:none;padding:0">${s.map(x=>`<li>${bouton("s"+x.id,esc(x.nom)+(x.ville?", "+esc(x.ville):""),"alt")}</li>`).join("")||"<li>Aucun spot pour le moment.</li>"}</ul>`;
+    h+=`<h2>Mot de passe oublié</h2>${champ("qui","Identifiant du compte")}${bouton("reset","Générer un nouveau mot de passe","alt")}`;
+  }
+  let miens=[];
+  if(!staff){
+    miens=await api("/rest/v1/spots?select=id,nom&proprietaire=eq."+moi.id);
+    h+=miens.map(x=>bouton("s"+x.id,"Remplir ma fiche : "+esc(x.nom))).join("");
+  }
+  h+=`<h2>Mon compte</h2>${champ("nmdp","Nouveau mot de passe (8 caractères ou plus)","password")}${bouton("chmdp","Changer mon mot de passe","alt")}`;
+  if(moi.role!=="ceo") h+=champ("nid","Nouvel identifiant")+bouton("chid","Changer mon identifiant","alt");
+  h+=bouton("sortir","Se déconnecter","alt");
+  v.innerHTML=h;
+  attente.forEach(a=>clic("d"+a.id,()=>ouvrirFiche(a.spot_id)));
+  v.querySelectorAll('button[id^="s"]:not(#sortir)').forEach(b=>clic(b.id,()=>ouvrirFiche(b.id.slice(1))));
+  ["Percy","Loika","Shain","Fanilo"].forEach(n=>clic("eq"+n,async()=>{const d=await comptes({action:"creer_equipe",nom:n});await afficher();montrer(n,d)}));
+  clic("ajouter",()=>creerSpot("creer_spot"));
+  clic("reset",async()=>{const d=await comptes({action:"reinitialiser_mdp",identifiant:val("qui")});montrer("Nouveau mot de passe",d)});
+  clic("chmdp",async()=>{const p=$("#nmdp").value;if(p.length<8)throw new Error("8 caractères au minimum.");
+    await api("/auth/v1/user",{password:p},"PUT");await api("/rest/v1/rpc/mdp_change",{});moi.doit_changer_mdp=false;await afficher();dire("Mot de passe changé.")});
+  clic("chid",async()=>{const d=await comptes({action:"changer_identifiant",identifiant:val("nid")});moi.identifiant=d.identifiant;await afficher();dire("Identifiant changé.")});
+  clic("sortir",async()=>{jeton=moi=null;$("#secret").hidden=true;await afficher()});
+}
+afficher().catch(e=>dire("Connexion impossible : "+e.message));
+</script></body></html>
